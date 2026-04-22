@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Memory Game</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #1a1a2e;
+    color: #f0c040;
+    font-family: 'Segoe UI', sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 16px;
+  }
+  h1 { font-size: 22px; font-weight: 700; letter-spacing: 1px; margin-bottom: 12px; color: #f0c040; }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: center;
+    margin-bottom: 12px;
+  }
+  select, button, label.upload-btn {
+    background: #16213e;
+    color: #f0c040;
+    border: 1.5px solid #f0c040;
+    border-radius: 8px;
+    padding: 6px 14px;
+    font-size: 14px;
+    cursor: pointer;
+    transition: background 0.2s;
+  }
+  select:hover, button:hover, label.upload-btn:hover { background: #f0c040; color: #1a1a2e; }
+  #file-input { display: none; }
+  .stats {
+    display: flex;
+    gap: 24px;
+    margin-bottom: 8px;
+    font-size: 15px;
+  }
+  .stat { display: flex; flex-direction: column; align-items: center; }
+  .stat span:first-child { font-size: 11px; color: #aaa; letter-spacing: 1px; text-transform: uppercase; }
+  .stat span:last-child { font-size: 20px; font-weight: 700; color: #f0c040; }
+  #speech-banner {
+    min-height: 28px;
+    font-size: 15px;
+    color: #fff;
+    margin-bottom: 8px;
+    text-align: center;
+    letter-spacing: 0.5px;
+    transition: opacity 0.3s;
+  }
+  #speech-banner .en { color: #f0c040; font-weight: 700; }
+  #speech-banner .dash { color: #aaa; margin: 0 6px; }
+  #speech-banner .uk { color: #7ec8e3; font-weight: 700; }
+  #best { font-size: 12px; color: #aaa; margin-bottom: 8px; }
+  .board {
+    display: grid;
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+  .card {
+    width: 72px;
+    height: 72px;
+    border-radius: 10px;
+    cursor: pointer;
+    position: relative;
+    transform-style: preserve-3d;
+    transition: transform 0.4s;
+  }
+  .card.flipped { transform: rotateY(180deg); }
+  .card.matched { transform: rotateY(180deg); opacity: 0.45; pointer-events: none; }
+  .card-face {
+    position: absolute; inset: 0;
+    border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+    font-size: 32px;
+    user-select: none;
+  }
+  .card-back {
+    background: #16213e;
+    border: 2px solid #f0c040;
+    font-size: 28px;
+  }
+  .card-front {
+    background: #0f3460;
+    border: 2px solid #f0c040;
+    transform: rotateY(180deg);
+  }
+  .card-front img {
+    width: 52px; height: 52px;
+    object-fit: cover;
+    border-radius: 6px;
+  }
+  #win-overlay {
+    display: none;
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.82);
+    z-index: 100;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+  }
+  #win-overlay.show { display: flex; }
+  #win-overlay h2 { font-size: 28px; color: #f0c040; }
+  #win-overlay p { font-size: 16px; color: #fff; }
+  #win-overlay button { font-size: 16px; padding: 10px 28px; }
+</style>
+</head>
+<body>
+
+<h1>🧠 Знайди пару</h1>
+
+<div class="controls">
+  <select id="theme-select">
+    <option value="fruits">🍎 Фрукти</option>
+    <option value="animals">🐾 Тварини</option>
+    <option value="emoji">😀 Емоції</option>
+    <option value="objects">🎯 Предмети</option>
+    <option value="custom">📁 Свої фото</option>
+  </select>
+  <select id="size-select">
+    <option value="4x4">4×4 (8 пар)</option>
+    <option value="4x5">4×5 (10 пар)</option>
+    <option value="6x6">6×6 (18 пар)</option>
+  </select>
+  <button onclick="startGame()">▶ Нова гра</button>
+  <label class="upload-btn" for="file-input">📤 Фото</label>
+  <input type="file" id="file-input" multiple accept="image/*">
+</div>
+
+<div class="stats">
+  <div class="stat"><span>Ходи</span><span id="moves">0</span></div>
+  <div class="stat"><span>Час</span><span id="timer">0:00</span></div>
+  <div class="stat"><span>Пари</span><span id="pairs-found">0</span>/<span id="pairs-total">8</span></div>
+</div>
+
+<div id="speech-banner">&nbsp;</div>
+<div id="best"></div>
+
+<div class="board" id="board"></div>
+
+<div id="win-overlay">
+  <h2>🏆 Вітаємо!</h2>
+  <p id="win-msg"></p>
+  <button onclick="startGame()">▶ Грати знову</button>
+</div>
+
+<script>
+const SETS = {
+  fruits: [
+    {e:'🍎',en:'apple',uk:'яблуко'},
+    {e:'🍊',en:'orange',uk:'апельсин'},
+    {e:'🍋',en:'lemon',uk:'лимон'},
+    {e:'🍇',en:'grapes',uk:'виноград'},
+    {e:'🍓',en:'strawberry',uk:'полуниця'},
+    {e:'🍑',en:'peach',uk:'персик'},
+    {e:'🥝',en:'kiwi',uk:'ківі'},
+    {e:'🍒',en:'cherry',uk:'вишня'},
+    {e:'🍍',en:'pineapple',uk:'ананас'},
+    {e:'🥭',en:'mango',uk:'манго'},
+    {e:'🫐',en:'blueberry',uk:'чорниця'},
+    {e:'🍌',en:'banana',uk:'банан'},
+    {e:'🍐',en:'pear',uk:'груша'},
+    {e:'🍉',en:'watermelon',uk:'кавун'},
+    {e:'🍏',en:'green apple',uk:'зелене яблуко'},
+    {e:'🍅',en:'tomato',uk:'томат'},
+    {e:'🫒',en:'olive',uk:'олива'},
+    {e:'🍈',en:'melon',uk:'диня'},
+  ],
+  animals: [
+    {e:'🐶',en:'dog',uk:'собака'},
+    {e:'🐱',en:'cat',uk:'кіт'},
+    {e:'🐭',en:'mouse',uk:'миша'},
+    {e:'🐹',en:'hamster',uk:'хом\'як'},
+    {e:'🐰',en:'rabbit',uk:'кролик'},
+    {e:'🦊',en:'fox',uk:'лиса'},
+    {e:'🐻',en:'bear',uk:'ведмідь'},
+    {e:'🐼',en:'panda',uk:'панда'},
+    {e:'🐨',en:'koala',uk:'коала'},
+    {e:'🐯',en:'tiger',uk:'тигр'},
+    {e:'🦁',en:'lion',uk:'лев'},
+    {e:'🐮',en:'cow',uk:'корова'},
+    {e:'🐷',en:'pig',uk:'свиня'},
+    {e:'🐸',en:'frog',uk:'жаба'},
+    {e:'🐵',en:'monkey',uk:'мавпа'},
+    {e:'🐔',en:'chicken',uk:'курка'},
+    {e:'🐧',en:'penguin',uk:'пінгвін'},
+    {e:'🦄',en:'unicorn',uk:'єдиноріг'},
+  ],
+  emoji: [
+    {e:'😀',en:'happy',uk:'радісний'},
+    {e:'😂',en:'laughing',uk:'сміється'},
+    {e:'😍',en:'in love',uk:'закоханий'},
+    {e:'🥺',en:'pleading',uk:'благаючий'},
+    {e:'😎',en:'cool',uk:'крутий'},
+    {e:'🤩',en:'starstruck',uk:'захоплений'},
+    {e:'😴',en:'sleepy',uk:'сонний'},
+    {e:'🤔',en:'thinking',uk:'замислений'},
+    {e:'😱',en:'shocked',uk:'шокований'},
+    {e:'🥳',en:'celebrating',uk:'святкує'},
+    {e:'😡',en:'angry',uk:'злий'},
+    {e:'😢',en:'crying',uk:'плаче'},
+    {e:'🤗',en:'hugging',uk:'обіймає'},
+    {e:'😏',en:'smirking',uk:'усміхається'},
+    {e:'🤓',en:'nerd',uk:'умник'},
+    {e:'🥶',en:'freezing',uk:'замерзає'},
+    {e:'😇',en:'angel',uk:'янгол'},
+    {e:'🫠',en:'melting',uk:'тане'},
+  ],
+  objects: [
+    {e:'⚽',en:'ball',uk:'м\'яч'},
+    {e:'🎮',en:'game',uk:'гра'},
+    {e:'🎸',en:'guitar',uk:'гітара'},
+    {e:'🚀',en:'rocket',uk:'ракета'},
+    {e:'🏆',en:'trophy',uk:'кубок'},
+    {e:'🎯',en:'target',uk:'мішень'},
+    {e:'🔔',en:'bell',uk:'дзвінок'},
+    {e:'💡',en:'idea',uk:'ідея'},
+    {e:'🎪',en:'circus',uk:'цирк'},
+    {e:'🧲',en:'magnet',uk:'магніт'},
+    {e:'🎲',en:'dice',uk:'кубик'},
+    {e:'🧩',en:'puzzle',uk:'пазл'},
+    {e:'🎹',en:'piano',uk:'піаніно'},
+    {e:'🔭',en:'telescope',uk:'телескоп'},
+    {e:'🛸',en:'spaceship',uk:'космічний корабель'},
+    {e:'⏰',en:'alarm clock',uk:'будильник'},
+    {e:'🎻',en:'violin',uk:'скрипка'},
+    {e:'🧸',en:'teddy bear',uk:'іграшковий ведмедик'},
+  ],
+};
+
+let cards = [], flipped = [], matched = 0, moves = 0, totalPairs = 8;
+let timerInterval = null, seconds = 0, canFlip = true;
+let customImages = [];
+
+// Audio
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+let actx = null;
+function getActx() { if (!actx) actx = new AudioCtx(); return actx; }
+function playTone(freq, dur, type='sine') {
+  try {
+    const ac = getActx();
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.connect(g); g.connect(ac.destination);
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.18, ac.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + dur);
+    o.start(); o.stop(ac.currentTime + dur);
+  } catch(e) {}
+}
+function sfxFlip()  { playTone(520, 0.08); }
+function sfxFail()  { playTone(200, 0.18, 'sawtooth'); }
+function sfxWin()   { [523,659,784,1047].forEach((f,i)=>setTimeout(()=>playTone(f,0.3),i*120)); }
+
+// Speech
+function speak(text, lang, rate=0.92) {
+  return new Promise(res => {
+    if (!window.speechSynthesis) { res(); return; }
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = lang; u.rate = rate; u.volume = 1;
+    u.onend = res; u.onerror = res;
+    speechSynthesis.speak(u);
+  });
+}
+
+async function announceMatch(item) {
+  const banner = document.getElementById('speech-banner');
+  const enName = item ? item.en : '';
+  const ukName = item ? item.uk : '';
+  if (enName) {
+    banner.innerHTML = `<span class="en">${enName}</span><span class="dash">—</span><span class="uk">${ukName}</span>`;
+    await speak(enName, 'en-US', 0.88);
+    await speak(ukName, 'uk-UA', 0.88);
+    setTimeout(() => { banner.innerHTML = '&nbsp;'; }, 600);
+  }
+}
+
+// Match sound chord
+function sfxMatch() { [440,554,659].forEach((f,i)=>setTimeout(()=>playTone(f,0.22),i*80)); }
+
+document.getElementById('file-input').addEventListener('change', e => {
+  const files = Array.from(e.target.files);
+  customImages = [];
+  files.forEach(f => {
+    const r = new FileReader();
+    r.onload = ev => customImages.push({src: ev.target.result, en: f.name.replace(/\.[^.]+$/,''), uk: f.name.replace(/\.[^.]+$/,'')});
+    r.readAsDataURL(f);
+  });
+  document.getElementById('theme-select').value = 'custom';
+  setTimeout(startGame, 400);
+});
+
+function getGridSize() {
+  const v = document.getElementById('size-select').value;
+  if (v==='4x4') return [4,4];
+  if (v==='4x5') return [4,5];
+  return [6,6];
+}
+
+function startGame() {
+  clearInterval(timerInterval);
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  seconds = 0; moves = 0; matched = 0; flipped = []; canFlip = true;
+  document.getElementById('moves').textContent = '0';
+  document.getElementById('timer').textContent = '0:00';
+  document.getElementById('speech-banner').innerHTML = '&nbsp;';
+  document.getElementById('win-overlay').classList.remove('show');
+
+  const [cols, rows] = getGridSize();
+  totalPairs = (cols * rows) / 2;
+  document.getElementById('pairs-total').textContent = totalPairs;
+  document.getElementById('pairs-found').textContent = '0';
+
+  const theme = document.getElementById('theme-select').value;
+  let pool;
+  if (theme === 'custom' && customImages.length >= 2) {
+    pool = customImages.slice(0, Math.min(totalPairs, customImages.length));
+    while (pool.length < totalPairs) pool = pool.concat(pool).slice(0, totalPairs);
+    pool = pool.slice(0, totalPairs);
+  } else {
+    const set = SETS[theme] || SETS.fruits;
+    pool = set.slice(0, totalPairs);
+  }
+
+  const isCustom = theme === 'custom' && customImages.length >= 2;
+  cards = shuffle([...pool, ...pool].map((s, i) => ({
+    id: i,
+    item: s,
+    isImg: isCustom,
+    symbol: isCustom ? s.src : s.e,
+    flipped: false,
+    matched: false,
+  })));
+
+  const board = document.getElementById('board');
+  board.style.gridTemplateColumns = `repeat(${cols}, 72px)`;
+  board.innerHTML = '';
+  cards.forEach(c => board.appendChild(createCardEl(c)));
+
+  timerInterval = setInterval(() => {
+    seconds++;
+    const m = Math.floor(seconds/60), s = seconds%60;
+    document.getElementById('timer').textContent = `${m}:${s<10?'0'+s:s}`;
+  }, 1000);
+  updateBest();
+}
+
+function createCardEl(c) {
+  const el = document.createElement('div');
+  el.className = 'card';
+  el.dataset.id = c.id;
+  const back = document.createElement('div');
+  back.className = 'card-face card-back';
+  back.textContent = '♟';
+  const front = document.createElement('div');
+  front.className = 'card-face card-front';
+  if (c.isImg) {
+    const img = document.createElement('img');
+    img.src = c.symbol;
+    front.appendChild(img);
+  } else {
+    front.textContent = c.symbol;
+  }
+  el.appendChild(back);
+  el.appendChild(front);
+  el.addEventListener('click', () => onCardClick(c.id));
+  return el;
+}
+
+function onCardClick(id) {
+  if (!canFlip) return;
+  const c = cards.find(x => x.id === id);
+  if (!c || c.flipped || c.matched) return;
+  sfxFlip();
+  c.flipped = true;
+  document.querySelector(`.card[data-id='${id}']`).classList.add('flipped');
+  flipped.push(id);
+  if (flipped.length === 2) checkPair();
+}
+
+function checkPair() {
+  canFlip = false;
+  moves++;
+  document.getElementById('moves').textContent = moves;
+  const [a, b] = flipped.map(id => cards.find(x => x.id === id));
+  if (a.symbol === b.symbol) {
+    sfxMatch();
+    a.matched = b.matched = true;
+    matched++;
+    document.getElementById('pairs-found').textContent = matched;
+    [a.id, b.id].forEach(id => document.querySelector(`.card[data-id='${id}']`).classList.add('matched'));
+    flipped = [];
+    canFlip = true;
+    announceMatch(a.item);
+    if (matched === totalPairs) setTimeout(onWin, 1400);
+  } else {
+    sfxFail();
+    setTimeout(() => {
+      [a.id, b.id].forEach(id => {
+        cards.find(x => x.id === id).flipped = false;
+        document.querySelector(`.card[data-id='${id}']`).classList.remove('flipped');
+      });
+      flipped = [];
+      canFlip = true;
+    }, 900);
+  }
+}
+
+function onWin() {
+  clearInterval(timerInterval);
+  sfxWin();
+  setTimeout(() => speak('Congratulations!', 'en-US'), 600);
+  const m = Math.floor(seconds/60), s = seconds%60;
+  document.getElementById('win-msg').textContent = `Час: ${m}:${s<10?'0'+s:s} · Ходи: ${moves}`;
+  saveBest(seconds, moves);
+  updateBest();
+  setTimeout(() => document.getElementById('win-overlay').classList.add('show'), 800);
+}
+
+function getBestKey() {
+  return `memgame_${document.getElementById('size-select').value}_${document.getElementById('theme-select').value}`;
+}
+function saveBest(secs, mv) {
+  try {
+    const k = getBestKey(), prev = JSON.parse(localStorage.getItem(k)||'null');
+    if (!prev || secs < prev.secs || (secs===prev.secs && mv<prev.mv))
+      localStorage.setItem(k, JSON.stringify({secs, mv}));
+  } catch(e) {}
+}
+function updateBest() {
+  try {
+    const b = JSON.parse(localStorage.getItem(getBestKey())||'null');
+    const el = document.getElementById('best');
+    if (b) { const m=Math.floor(b.secs/60),s=b.secs%60; el.textContent=`Рекорд: ${m}:${s<10?'0'+s:s} · ${b.mv} ходів`; }
+    else el.textContent='';
+  } catch(e) {}
+}
+
+function shuffle(arr) {
+  for (let i=arr.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[arr[i],arr[j]]=[arr[j],arr[i]];}
+  return arr;
+}
+
+startGame();
+</script>
+</body>
+</html>
